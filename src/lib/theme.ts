@@ -13,7 +13,7 @@
  */
 import type { Settings } from './types';
 
-export const DEFAULT_THEME_HEX = '#4F46E5';
+export const DEFAULT_THEME_HEX = '#0EA5E9';
 
 /** The 4 display modes, shown in Settings as pills. */
 export type DisplayMode = 'light' | 'dark' | 'medium' | 'custom';
@@ -245,7 +245,7 @@ export function buildCustomSwatches(hex: string): CustomSwatch[] {
 export function applyTheme(
   hex: string | undefined,
   displayMode: DisplayMode = 'light',
-  customTier: 1 | 2 | 3 | 4 = 1
+  customShadeIndex: 1 | 2 | 3 | 4 = 1
 ): void {
   const root = document.documentElement;
   const valid = hex && isValidHex(hex) ? normalizeHex(hex) : DEFAULT_THEME_HEX;
@@ -258,7 +258,7 @@ export function applyTheme(
   // Display mode: remap the surface roles. Light/medium keep the original
   // hard-coded look; dark and custom tiers reroute them through variables.
   root.setAttribute('data-display-mode', displayMode);
-  root.setAttribute('data-custom-tier', String(customTier));
+  root.setAttribute('data-custom-tier', String(customShadeIndex));
 
   const surfaces: Record<string, string> = {
     'page': '',
@@ -311,7 +311,7 @@ export function applyTheme(
     root.style.setProperty('--surface-header-to', '#46557a');
     root.style.setProperty('--surface-header-text', '#f2f5f9');
   } else if (displayMode === 'custom') {
-    const sw = buildCustomSwatches(valid)[customTier - 1];
+    const sw = buildCustomSwatches(valid)[customShadeIndex - 1];
     root.style.setProperty('--surface-page', sw.page);
     root.style.setProperty('--surface-surface', sw.surface);
     root.style.setProperty('--surface-surface-alt', sw.surfaceAlt);

@@ -85,7 +85,8 @@ export interface Settings {
   inputMode?: InputMode; // preferred question input mode (per profile)
   themeHex?: string; // per-profile accent color, e.g. '#7C3AED' (empty = default)
   displayMode?: DisplayMode; // per-profile display mode (default 'light')
-  customTier?: 1 | 2 | 3 | 4; // custom mode: which of the 4 hue swatches
+  customShadeIndex?: 1 | 2 | 3 | 4; // custom mode: which of the 4 hue swatches
+  customTier?: 1 | 2 | 3 | 4; // legacy local setting, normalized into customShadeIndex
 }
 
 /** Display mode for the whole app look; see src/lib/theme.ts. */

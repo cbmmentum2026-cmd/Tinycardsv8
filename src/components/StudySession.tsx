@@ -18,8 +18,9 @@ interface Props {
   initialInputMode?: InputMode;
   profile?: ProfileId;
   title?: string;
-  onSessionComplete?: () => void;
-  onNextSession?: () => void;
+  onExerciseComplete?: () => void | Promise<void>;
+  onSessionComplete?: () => void | Promise<void>;
+  onNextSession?: () => void | Promise<void>;
   onExit: () => void;
 }
 
@@ -30,7 +31,7 @@ const PASSES: Record<SessionMode, number> = { short: 3, standard: 3, clear: Infi
 const SWIPE_THRESHOLD_PX = 70;
 const STREAK_GOAL = 5;
 
-export function StudySession({ cards, mode, initialInputMode, profile, title, onSessionComplete, onNextSession, onExit }: Props) {
+export function StudySession({ cards, mode, initialInputMode, profile, title, onExerciseComplete, onSessionComplete, onNextSession, onExit }: Props) {
   const [inputMode, setInputMode] = useState<InputMode>(initialInputMode ?? 'mixed');
   const [soundOn, setSoundOn] = useState(true);
   const [streak, setStreak] = useState(0);
@@ -154,6 +155,7 @@ export function StudySession({ cards, mode, initialInputMode, profile, title, on
       } else {
         await saveSettings({ ...st, xp: st.xp + gainedXp }, profile);
       }
+      void onExerciseComplete?.();
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Failed to grade answer';
       setError(message);

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { X, Check, Droplets, Sun, Moon, CloudSun, Wand2, BookOpen } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { X, Check, Droplets, Sun, Moon, CloudSun, Wand2, BookOpen, Users, Palette, Cloud, RefreshCw, Clock, Link2, AlertCircle, CheckCircle2, Download, Upload } from 'lucide-react';
 import type { Card, DisplayMode, ProfileId, Settings } from '@/lib/types';
 import { saveSettings, exportBackup, importBackup } from '@/lib/db';
 import { syncFromCsv, parseCsv } from '@/lib/sync';
@@ -164,7 +164,15 @@ export function SettingsScreen({
   cloudSyncing,
   onCloudSync,
 }: Props) {
-  const activeProfile: ProfileId = profile ?? settings.profileId ?? 'CB';
+  const activeProfile: ProfileId = profile ?? settings?.profileId ?? 'CB';
+  const safeSettings: Settings = settings ?? {
+    key: `profile:${activeProfile}`,
+    profileId: activeProfile,
+    sheetsCsvUrl: '',
+    autoSync: true,
+    streak: 0,
+    xp: 0,
+  };
   const [url, setUrl] = useState(settings.sheetsCsvUrl);
   useEffect(() => {
     setUrl(settings.sheetsCsvUrl);
@@ -185,15 +193,13 @@ export function SettingsScreen({
   const customTier = settings.customTier ?? 1;
 
   async function saveDisplay(mode: DisplayMode, tier: 1 | 2 | 3 | 4 = customTier) {
-    await saveSettings({ ...settings, displayMode: mode, customTier: tier }, activeProfile);
-    onRefresh();
+    await persistSettings({ ...safeSettings, displayMode: mode, customShadeIndex: tier });
   }
 
   async function saveThemeHex(value: string) {
     const trimmed = value.trim();
     if (!trimmed) {
-      await saveSettings({ ...settings, themeHex: '' }, activeProfile);
-      onRefresh();
+      await persistSettings({ ...safeSettings, themeHex: '' });
       return;
     }
     if (!isValidHex(trimmed)) {
@@ -202,13 +208,12 @@ export function SettingsScreen({
       setTimeout(() => setMsg(null), 6000);
       return;
     }
-    await saveSettings({ ...settings, themeHex: normalizeHex(trimmed) }, activeProfile);
+    await persistSettings({ ...safeSettings, themeHex: normalizeHex(trimmed) });
     setThemeHex(normalizeHex(trimmed));
-    onRefresh();
   }
 
   async function saveUrl() {
-    await saveSettings({ ...settings, sheetsCsvUrl: url.trim() }, activeProfile);
+    await persistSettings({ ...safeSettings, sheetsCsvUrl: url.trim() });
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
     onRefresh();
@@ -413,8 +418,7 @@ export function SettingsScreen({
             type="checkbox"
             checked={settings.autoSync}
             onChange={async (e) => {
-              await saveSettings({ ...settings, autoSync: e.target.checked }, activeProfile);
-              onRefresh();
+              await persistSettings({ ...safeSettings, autoSync: e.target.checked });
             }}
             className="w-5 h-5 accent-brand-500"
           />
@@ -455,8 +459,7 @@ export function SettingsScreen({
             type="checkbox"
             checked={settings.soundEnabled !== false}
             onChange={async (e) => {
-              await saveSettings({ ...settings, soundEnabled: e.target.checked }, activeProfile);
-              onRefresh();
+              await persistSettings({ ...safeSettings, soundEnabled: e.target.checked });
             }}
             className="w-5 h-5 accent-brand-500"
           />

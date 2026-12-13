@@ -34,9 +34,6 @@ export interface UserProgressRow {
   xp: number | null;
   streak: number | null;
   last_study_date: string | null;
-  theme_hex?: string | null;
-  display_mode?: string | null;
-  custom_tier?: number | null;
   updated_at: string | null;
 }
 
@@ -198,32 +195,29 @@ export function normalizeStats(raw: unknown): DailyStat[] {
     if (Array.isArray(obj.stats)) return normalizeStats(obj.stats);
     if (Array.isArray(obj.dailyStats)) return normalizeStats(obj.dailyStats);
     for (const [date, value] of Object.entries(obj)) {
-      // Skip the theme color stored alongside the daily rows
-      // (stats: { themeHex, stats: [...] }).
-      if (date === 'themeHex' || date === 'theme_hex') continue;
+      if (date === 'themeHex' || date === 'theme_hex' || date === 'displayMode' || date === 'display_mode' || date === 'customShadeIndex' || date === 'custom_tier' || date === 'deckProgress') continue;
       push(date, value);
     }
   }
   return out;
 }
 
-/** Tolerant readers for the display-mode columns (null/unknown -> undefined). */
-export function displayModeFromRow(row: UserProgressRow | null | undefined): Settings['displayMode'] {
-  const v = row?.display_mode;
-  return v === 'light' || v === 'dark' || v === 'medium' || v === 'custom' ? v : undefined;
+export function displayModeFromStats(raw: unknown): Settings['displayMode'] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const value = (raw as Record<string, unknown>).displayMode;
+  return value === 'light' || value === 'dark' || value === 'medium' || value === 'custom' ? value : undefined;
 }
 
-export function customTierFromRow(row: UserProgressRow | null | undefined): Settings['customTier'] {
-  const n = row?.custom_tier;
-  return n === 1 || n === 2 || n === 3 || n === 4 ? n : undefined;
+export function customShadeIndexFromStats(raw: unknown): Settings['customShadeIndex'] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const value = (raw as Record<string, unknown>).customShadeIndex;
+  return value === 1 || value === 2 || value === 3 || value === 4 ? value : undefined;
 }
 
-/** Read the theme hex color saved inside the cloud stats JSON (null if none). */
 export function themeHexFromStats(raw: unknown): string | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const obj = raw as Record<string, unknown>;
-  const v = obj.themeHex ?? obj.theme_hex;
-  return typeof v === 'string' && v.trim() !== '' ? v.trim() : null;
+  const value = (raw as Record<string, unknown>).themeHex ?? (raw as Record<string, unknown>).theme_hex;
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 }
 
 // ---------- Non-destructive merge rules ----------
@@ -276,19 +270,32 @@ function reviewFromCard(card: Card): ReviewState {
   };
 }
 
-function cloudErrorMessage(error: { message: string; code?: string }, action: string): string {
-  const msg = error.message || '';
-  const isRls =
-    /row-level security|permission denied|42501/i.test(msg) ||
-    (error.code ?? '') === '42501' ||
-    /PGRST\d+/.test(error.code ?? '');
-  if (isRls) {
-    return `Cloud sync ${action}: the database denied access (row-level security). Check that the anon key has policies on public.user_progress allowing this action.`;
+function buildDeckProgress(cards: Card[]): Record<string, { accuracy: number; mastery: number; cards: number }> {
+  const progress = new Map<string, { reviews: number; correct: number; strength: number; cards: number }>();
+  for (const card of cards) {
+    const current = progress.get(card.deck) ?? { reviews: 0, correct: 0, strength: 0, cards: 0 };
+    current.reviews += card.reviewCount ?? 0;
+    current.correct += card.correctCount ?? 0;
+    current.strength += card.strength ?? 0;
+    current.cards += 1;
+    progress.set(card.deck, current);
   }
-  if (/HTTP 4|HTTP 5|fetch|network/i.test(msg)) {
-    return `Cloud sync ${action}: could not reach the cloud (network or service issue). Check your connection and try again.`;
-  }
-  return `Cloud sync ${action}: ${msg}`;
+  return Object.fromEntries(
+    [...progress.entries()].map(([deck, value]) => [
+      deck,
+      {
+        accuracy: value.reviews > 0 ? Math.round((value.correct / value.reviews) * 100) : 0,
+        mastery: value.cards > 0 ? Math.round((value.strength / (value.cards * 5)) * 100) : 0,
+        cards: value.cards,
+      },
+    ])
+  );
+}
+
+function cloudErrorMessage(error: { message: string; code?: string; status?: number }, action: string): string {
+  const status = error.status ? ` (HTTP ${error.status})` : '';
+  const code = error.code ? ` [${error.code}]` : '';
+  return `Cloud sync ${action} failed${status}${code}: ${error.message || 'Unknown Supabase error.'}`;
 }
 
 function resolveProfile(arg?: ProfileId | Settings): ProfileId {
@@ -312,7 +319,7 @@ async function readCloudRow(profile: ProfileId): Promise<UserProgressRow | null>
   const supabase = getClient(url, key);
   const { data, error } = await supabase
     .from('user_progress')
-    .select('*')
+    .select('user_id, sheets_csv_url, cards_state, stats, xp, streak, last_study_date, updated_at')
     .eq('user_id', profile)
     .maybeSingle<UserProgressRow>();
   if (error) throw new Error(cloudErrorMessage(error, 'could not read your progress'));
@@ -341,23 +348,26 @@ export async function hydrateFromCloudFirst(profile: ProfileId): Promise<Hydrati
   try {
     const row = await readCloudRow(profile);
     const remoteReviews = normalizeCardsState(row?.cards_state);
+    const remoteCards = normalizeCardContents(row?.cards_state);
     const remoteStats = normalizeStats(row?.stats);
+    const statsThemeHex = themeHexFromStats(row?.stats);
     const hasAnything = Boolean(
-      row && (Object.keys(remoteReviews).length > 0 || remoteStats.length > 0 || (row.xp ?? 0) > 0)
+      row &&
+        (remoteCards.length > 0 || Object.keys(remoteReviews).length > 0 || remoteStats.length > 0 || (row.xp ?? 0) > 0 || (row.streak ?? 0) > 0 || statsThemeHex)
     );
 
     if (!hasAnything) {
       return { profile, status: 'empty', message: 'Starting fresh — no cloud progress yet.', learnedCards: 0 };
     }
 
-    const remoteCards = normalizeCardContents(row?.cards_state);
     if (remoteCards.length > 0) await putCards(remoteCards, profile);
     await putReviewStates(remoteReviews, profile);
     await putDailyStats(remoteStats, profile);
 
     const settings = await getSettings(profile);
     const remoteCsvUrl = (row?.sheets_csv_url || '').trim();
-    const statsThemeHex = themeHexFromStats(row?.stats);
+    const remoteDisplayMode = displayModeFromStats(row?.stats);
+    const remoteShadeIndex = customShadeIndexFromStats(row?.stats);
     const learnedCards = Object.values(remoteReviews).filter((r) => (r.strength ?? 0) >= 5).length;
 
     await saveSettings(
@@ -366,11 +376,10 @@ export async function hydrateFromCloudFirst(profile: ProfileId): Promise<Hydrati
         xp: Math.max(settings.xp ?? 0, row?.xp ?? 0),
         streak: Math.max(settings.streak ?? 0, row?.streak ?? 0),
         lastStudyDate: row?.last_study_date || settings.lastStudyDate,
-        themeHex: row?.theme_hex || statsThemeHex || settings.themeHex || '',
-        // Adopt the cloud's sheet link whenever this device is still on a default.
+        themeHex: statsThemeHex || settings.themeHex || '',
         sheetsCsvUrl: isDefaultCsvUrl(settings.sheetsCsvUrl) && remoteCsvUrl ? remoteCsvUrl : settings.sheetsCsvUrl,
-        displayMode: displayModeFromRow(row),
-        customTier: customTierFromRow(row),
+        displayMode: remoteDisplayMode || settings.displayMode || 'light',
+        customShadeIndex: remoteShadeIndex || settings.customShadeIndex || settings.customTier || 1,
         lastCloudSyncAt: Date.now(),
         profileId: profile,
       },
@@ -433,7 +442,7 @@ export async function syncProgressWithSupabase(
 
   const { data: remoteRow, error } = await supabase
     .from('user_progress')
-    .select('*')
+    .select('user_id, sheets_csv_url, cards_state, stats, xp, streak, last_study_date, updated_at')
     .eq('user_id', profile)
     .maybeSingle<UserProgressRow>();
 
@@ -490,8 +499,8 @@ export async function syncProgressWithSupabase(
       lastStudyDate,
       sheetsCsvUrl: sheetsCsvUrl || settings.sheetsCsvUrl,
       themeHex,
-      displayMode: settings.displayMode,
-      customTier: settings.customTier,
+      displayMode: settings.displayMode || 'light',
+      customShadeIndex: settings.customShadeIndex || settings.customTier || 1,
       lastCloudSyncAt: Date.now(),
       profileId: profile,
     },
@@ -517,13 +526,16 @@ export async function syncProgressWithSupabase(
         updatedAt: c.updatedAt,
       })),
     },
-    stats: { themeHex: themeHex || null, stats: mergedStats },
+    stats: {
+      themeHex: themeHex || null,
+      displayMode: settings.displayMode || 'light',
+      customShadeIndex: settings.customShadeIndex || settings.customTier || 1,
+      stats: mergedStats,
+      deckProgress: buildDeckProgress(localCards),
+    },
     xp,
     streak,
     last_study_date: lastStudyDate ?? null,
-    theme_hex: themeHex || null,
-    display_mode: settings.displayMode ?? null,
-    custom_tier: settings.customTier ?? null,
     updated_at: new Date().toISOString(),
   };
 

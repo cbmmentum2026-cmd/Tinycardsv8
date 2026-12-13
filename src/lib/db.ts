@@ -464,6 +464,14 @@ function normalizeSettings(s: Partial<Settings>, profile: ProfileId): Settings {
   if (!merged.sheetsCsvUrl || !merged.sheetsCsvUrl.trim()) {
     merged.sheetsCsvUrl = DEFAULT_PUBLISHED_TIERED_CSV_URL;
   }
+  if (merged.displayMode !== 'light' && merged.displayMode !== 'dark' && merged.displayMode !== 'medium' && merged.displayMode !== 'custom') {
+    merged.displayMode = 'light';
+  }
+  const shade = merged.customShadeIndex ?? merged.customTier;
+  merged.customShadeIndex = shade === 1 || shade === 2 || shade === 3 || shade === 4 ? shade : 1;
+  merged.streak = Number.isFinite(merged.streak) ? merged.streak : 0;
+  merged.xp = Number.isFinite(merged.xp) ? merged.xp : 0;
+  merged.autoSync = merged.autoSync !== false;
   return merged;
 }
 

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Play, Award, Lock, Plus, Check } from 'lucide-react';
 import type { Card, DeckInfo, ProfileId } from '@/lib/types';
 import { CardImage } from '@/components/CardImage';
-import { TierRoadmap } from '@/components/TierRoadmap';
 import { computeTiers, cardTier, TIER_UNLOCK_ACCURACY, getTierScope, setTierScope, type TierScope } from '@/lib/tiers';
 
 interface Props {
@@ -11,6 +10,7 @@ interface Props {
   mastery: number; // 0-100
   onStudy: () => void;
   onPracticeTiers?: (cards: Card[], title: string) => void;
+  onPath?: () => void;
   profile?: ProfileId;
 }
 
@@ -162,7 +162,7 @@ function TierPickerMenu({
   );
 }
 
-export function DeckCard({ deck, cards, mastery, onStudy, onPracticeTiers, profile }: Props) {
+export function DeckCard({ deck, cards, mastery, onStudy, onPath, profile }: Props) {
   const [tierScope, setTierScopeState] = useState<TierScope | null>(() => getTierScope(profile, deck.name));
   function changeScope(scope: TierScope) {
     setTierScopeState(scope);
@@ -171,7 +171,7 @@ export function DeckCard({ deck, cards, mastery, onStudy, onPracticeTiers, profi
   const due = cards.filter((c) => c.dueAt <= Date.now()).length;
   const preview = cards.find((c) => c.frontImage || c.backImage);
   const tier = masteryTier(mastery);
-  const hasTiers = onPracticeTiers !== undefined && computeTiers(cards).length > 1;
+  const hasTiers = computeTiers(cards).length > 1;
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden card-enter">
@@ -206,14 +206,13 @@ export function DeckCard({ deck, cards, mastery, onStudy, onPracticeTiers, profi
       >
         <Play size={15} fill="currentColor" /> Study this deck
       </button>
-      {onPracticeTiers && (
-        <TierRoadmap
-          deckName={deck.name}
-          cards={cards}
-          scope={tierScope}
-          onScopeChange={changeScope}
-          onPractice={onPracticeTiers}
-        />
+      {onPath && (
+        <button
+          onClick={onPath}
+          className="w-full border-t border-slate-100 bg-white py-2.5 text-xs font-extrabold text-brand-600 active:bg-brand-50 transition-colors"
+        >
+          Open learning path
+        </button>
       )}
     </div>
   );
